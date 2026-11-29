@@ -38,6 +38,8 @@ ignore = [
   # crypto-bigint timing side channels, held at 0.5 by apple-codesign's elliptic-curve 0.13. We only use it to
   # re-sign binaries locally, with no secrets an attacker could observe.
   "RUSTSEC-2026-0387",
+  # curve25519-dalek AVX-512 nightly-only backend; mirrord builds on stable Rust 1.99.1.
+  "RUSTSEC-2026-0620",
 ]
 
 [licenses]

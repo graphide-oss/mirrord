@@ -68,6 +68,7 @@ jobs:
           container-runtime: ${{ matrix.container-runtime }}
           cluster-runtime: ${{ matrix.cluster-runtime }}
           kind-cluster-name: ${{ env.KIND_CLUSTER_NAME }}
+          memory: "8gb"
       - name: Rust cache
         uses: metalbear-co/rust-cache@d49d62d59c5755dd81754c833186b84a82f895fe # v2.9.1+1
         with:
@@ -109,7 +110,7 @@ jobs:
         if: ${{ matrix.container-runtime == 'docker' && matrix.suite == 'ephemeral-cli' }}
         uses: ./.github/actions/run-in-ci-runner
         with:
-          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features cli --test-threads=10
+          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features cli --test-threads=8
       - name: Smoke-test mirrord wizard (alias to mirrord ui)
         if: ${{ matrix.suite == 'ephemeral-cli' || matrix.suite == 'ephemeral' }}
         uses: ./.github/actions/run-in-ci-runner
@@ -122,7 +123,7 @@ jobs:
         if: ${{ matrix.suite == 'ephemeral-cli' || matrix.suite == 'ephemeral' }}
         uses: ./.github/actions/run-in-ci-runner
         with:
-          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features targetless --test-threads=10 -- targetless
+          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features targetless --test-threads=8 -- targetless
       - name: Deploy ArgoCD Rollouts
         if: ${{ matrix.suite != 'operator-install' }}
         run: |
@@ -132,17 +133,17 @@ jobs:
         if: ${{ matrix.suite == 'job-1' }}
         uses: ./.github/actions/run-in-ci-runner
         with:
-          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features job --test-threads=10 --partition count:1/2
+          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features job --test-threads=8 --partition count:1/2
       - name: Run job E2E tests (shard 2/2)
         if: ${{ matrix.suite == 'job-2' }}
         uses: ./.github/actions/run-in-ci-runner
         with:
-          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features job --test-threads=10 --partition count:2/2
+          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features job --test-threads=8 --partition count:2/2
       - name: Run ephemeral E2E tests
         if: ${{ matrix.suite == 'ephemeral-cli' || matrix.suite == 'ephemeral' }}
         uses: ./.github/actions/run-in-ci-runner
         with:
-          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features ephemeral --test-threads=10
+          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features ephemeral --test-threads=8
       - name: Run operator install E2E tests
         if: ${{ matrix.cluster-runtime == 'kind' && matrix.suite == 'operator-install' }}
         uses: ./.github/actions/run-in-ci-runner

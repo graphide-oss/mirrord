@@ -36,7 +36,7 @@ jobs:
           PLATFORMS: ${{ matrix.platform }}
           CLI_TAGS: "cli_image"
           PRODUCT_CACHE_FROM: type=registry,ref=ghcr.io/metalbear-co/mirrord-cli:buildcache-${{ matrix.arch }}
-          PRODUCT_CACHE_TO: ${{ github.repository == 'metalbear-co/mirrord' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('type=registry,ref=ghcr.io/metalbear-co/mirrord-cli:buildcache-{0},mode=max,ignore-error=true', matrix.arch) || '' }}
+          PRODUCT_CACHE_TO: ${{ format('type=registry,ref=ghcr.io/{0}/mirrord-cli:buildcache-{1},mode=max,ignore-error=true', github.repository_owner, matrix.arch) }}
         with:
           files: ci/docker-bake.hcl
           targets: cli
@@ -44,4 +44,5 @@ jobs:
           # under QEMU.
           set: |
             cli.output=type=docker,dest=${{ github.workspace }}/cli_image.tar
+            cli.cache-from+=type=registry,ref=ghcr.io/${{ github.repository_owner }}/mirrord-cli:buildcache-${{ matrix.arch }}
             ci-agent-builder.platform=linux/${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}

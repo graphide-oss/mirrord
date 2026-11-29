@@ -94,7 +94,7 @@ jobs:
             echo "runner_4=graphide-linux-x64-4"
             echo "runner_8=graphide-linux-x64-8"
             echo "runner_8_arm=graphide-linux-x64-8"
-            echo "runner_16=graphide-linux-x64-16"
+            echo "runner_16=graphide-linux-x64-8"
             echo "blacksmith=false"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -473,7 +473,7 @@ jobs:
   # ── tests ───────────────────────────────────────────────────────────
 
   test_agent:
-    runs-on: graphide-linux-x64-16
+    runs-on: graphide-linux-x64-8
     needs: plan
     if: ${{ needs.plan.outputs.rs_changed == 'true' || needs.plan.outputs.ci_changed == 'true' }}
     container:

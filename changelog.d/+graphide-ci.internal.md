@@ -1,1 +1,1 @@
-Run Linux x64 CI jobs on Graphide runners.
+Run Linux CI jobs on faster runners.
