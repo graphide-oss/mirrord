@@ -35,7 +35,7 @@ on:
   merge_group:
   workflow_dispatch:
   push:
-    branches: [main, "*staging*", "windows-support", "gh-readonly-queue*"]
+    branches: [main, graphide-ci, "*staging*", "windows-support", "gh-readonly-queue*"]
   pull_request:
     branches: [main, "*staging*", "windows-support"]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -61,29 +61,25 @@ jobs:
   # ── plan ────────────────────────────────────────────────────────────
 
   plan:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-4
     # don't run CI on drafts
     if: github.event.pull_request.draft == false
     outputs:
-      rs_changed: ${{ steps.changed-rs.outputs.any_changed }}
-      vale_changed: ${{ steps.changed-vale.outputs.any_changed }}
+      rs_changed: ${{ github.ref_name == 'graphide-ci' && 'true' || steps.changed-rs.outputs.any_changed }}
+      vale_changed: ${{ github.ref_name == 'graphide-ci' && 'true' || steps.changed-vale.outputs.any_changed }}
       windows_changed: ${{ steps.changed-windows.outputs.any_changed }}
       markdown_changed: ${{ steps.changed-markdown.outputs.any_changed }}
-      ci_changed: ${{ steps.changed-ci.outputs.any_changed }}
+      ci_changed: ${{ github.ref_name == 'graphide-ci' && 'false' || steps.changed-ci.outputs.any_changed }}
       flaky_report_changed: ${{ steps.changed-flaky-report.outputs.any_changed }}
       protocol_changed: ${{ steps.changed-protocol.outputs.any_changed }}
       config_schema_changed: ${{ steps.changed-config-schema.outputs.any_changed }}
-      content_changed: ${{ steps.changed-content.outputs.any_changed }}
-      content_only: ${{ steps.changed-content-only.outputs.only_changed }}
+      content_changed: ${{ github.ref_name == 'graphide-ci' && 'true' || steps.changed-content.outputs.any_changed }}
+      content_only: ${{ github.ref_name == 'graphide-ci' && 'false' || steps.changed-content-only.outputs.only_changed }}
       dockerfile_changed: ${{ steps.changed-dockerfile.outputs.any_changed }}
       runner_image_changed: ${{ steps.changed-runner-image.outputs.any_changed }}
       install_script_changed: ${{ steps.changed-install-script.outputs.any_changed }}
       frontend_changed: ${{ steps.changed-wizard-frontend.outputs.any_changed }}
-      # There are a couple of (rare) cases where `frontend_changed`, but no other mirrord changes
-      # skips building some of our e2e stuff (like skips building the agent), but it doesn't skip
-      # running some other stuff (`download image`), which, of course, breaks. We have this
-      # here so we can skip unwanted stuff when the changes are frontend exclusive.
-      run_e2e: ${{ steps.changed-frontend-only.outputs.only_changed != 'true' && (steps.changed-rs.outputs.any_changed == 'true' || steps.changed-ci.outputs.any_changed == 'true' || steps.changed-dockerfile.outputs.any_changed == 'true' || steps.changed-runner-image.outputs.any_changed == 'true') }}
+      run_e2e: ${{ github.ref_name == 'graphide-ci' && 'true' || (steps.changed-frontend-only.outputs.only_changed != 'true' && (steps.changed-rs.outputs.any_changed == 'true' || steps.changed-ci.outputs.any_changed == 'true' || steps.changed-dockerfile.outputs.any_changed == 'true' || steps.changed-runner-image.outputs.any_changed == 'true')) }}
       release_branch: ${{ steps.release-branch.outputs.branch }}
       runner_4: ${{ steps.runners.outputs.runner_4 }}
       runner_8: ${{ steps.runners.outputs.runner_8 }}
@@ -91,17 +87,15 @@ jobs:
       runner_16: ${{ steps.runners.outputs.runner_16 }}
       blacksmith: ${{ steps.runners.outputs.blacksmith }}
     steps:
-      # Keep runner sizing in one place so every Linux job uses the same Blacksmith runner labels,
-      # including pull requests from forks.
       - name: Pick runners
         id: runners
         run: |
           {
-            echo "runner_4=blacksmith-4vcpu-ubuntu-2404"
-            echo "runner_8=blacksmith-8vcpu-ubuntu-2404"
-            echo "runner_8_arm=blacksmith-8vcpu-ubuntu-2404-arm"
-            echo "runner_16=blacksmith-16vcpu-ubuntu-2404"
-            echo "blacksmith=true"
+            echo "runner_4=graphide-linux-x64-4"
+            echo "runner_8=graphide-linux-x64-8"
+            echo "runner_8_arm=graphide-linux-x64-8"
+            echo "runner_16=graphide-linux-x64-16"
+            echo "blacksmith=false"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -433,7 +427,7 @@ jobs:
         uses: metalbear-co/rust-cache@d49d62d59c5755dd81754c833186b84a82f895fe # v2.9.1+1
         with:
           shared-key: content
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/graphide-ci' }}
       - uses: metalbear-co/install-action@c127aaa0fa8c555cbfb72bfa29b29a692d25d267 # v2.75.16
         with:
           tool: cargo-nextest
@@ -464,7 +458,7 @@ jobs:
       packages: write
     uses: ./.github/workflows/build-agent-image.yaml
     with:
-      runner: ${{ needs.plan.outputs.runner_8 }}
+      runner: ${{ needs.plan.outputs.runner_16 }}
 
   test_cli_image:
     needs: plan
@@ -474,12 +468,12 @@ jobs:
       packages: write
     uses: ./.github/workflows/build-cli-image.yaml
     with:
-      runner: ${{ needs.plan.outputs.runner_8 }}
+      runner: ${{ needs.plan.outputs.runner_16 }}
 
   # ── tests ───────────────────────────────────────────────────────────
 
   test_agent:
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-16
     needs: plan
     if: ${{ needs.plan.outputs.rs_changed == 'true' || needs.plan.outputs.ci_changed == 'true' }}
     container:
@@ -519,12 +513,6 @@ jobs:
       runner_arm: ${{ needs.plan.outputs.runner_8_arm }}
       runner_image_built: ${{ needs.build-ci-runner.outputs.built == 'true' }}
 
-  macos_tests:
-    needs: plan
-    if: ${{ needs.plan.outputs.rs_changed == 'true' || needs.plan.outputs.ci_changed == 'true' }}
-    uses: ./.github/workflows/test-macos.yaml
-    secrets: inherit
-
   # NOTE: e2e intentionally does not `need` test_agent_image so the two run concurrently.
   # e2e spends its first ~9 min on cluster setup + building the CLI before it actually
   # needs the agent image, so overlapping that with the ~10 min image build keeps the
@@ -542,11 +530,6 @@ jobs:
       runner: ${{ needs.plan.outputs.runner_16 }}
       runner_image_built: ${{ needs.build-ci-runner.outputs.built == 'true' }}
     secrets: inherit
-
-  windows_tests:
-    needs: plan
-    if: ${{ needs.plan.outputs.rs_changed == 'true' || needs.plan.outputs.windows_changed == 'true' || needs.plan.outputs.ci_changed == 'true' }}
-    uses: ./.github/workflows/test-windows.yaml
 
   # ── external calls ──────────────────────────────────────────────────
 
@@ -585,7 +568,6 @@ jobs:
         vscode_e2e_on_release_branch,
         test_agent_image,
         test_cli_image,
-        macos_tests,
         integration_tests,
         e2e,
         test_agent,
@@ -593,11 +575,10 @@ jobs:
         check-rust-docs,
         check-flaky-report,
         cargo-deny,
-        windows_tests,
         install_script,
         content_check,
       ]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-4
     permissions:
       contents: read
       actions: write

@@ -34,7 +34,7 @@ jobs:
           PLATFORMS: "linux/amd64"
           AGENT_TAGS: "test"
           PRODUCT_CACHE_FROM: type=registry,ref=ghcr.io/metalbear-co/mirrord:buildcache-agent
-          PRODUCT_CACHE_TO: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'type=registry,ref=ghcr.io/metalbear-co/mirrord:buildcache-agent,mode=max,ignore-error=true' || '' }}
+          PRODUCT_CACHE_TO: ${{ github.repository == 'metalbear-co/mirrord' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'type=registry,ref=ghcr.io/metalbear-co/mirrord:buildcache-agent,mode=max,ignore-error=true' || '' }}
         with:
           files: ci/docker-bake.hcl
           targets: agent

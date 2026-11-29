@@ -32,29 +32,36 @@ jobs:
   e2e:
     runs-on: ${{ inputs.runner }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - container-runtime: docker
             cluster-runtime: kind
+            suite: job-1
+          - container-runtime: docker
+            cluster-runtime: kind
+            suite: job-2
+          - container-runtime: docker
+            cluster-runtime: kind
+            suite: ephemeral-cli
+          - container-runtime: docker
+            cluster-runtime: kind
+            suite: operator-install
           - container-runtime: containerd
             cluster-runtime: minikube
-    name: e2e (${{ matrix.container-runtime }}/${{ matrix.cluster-runtime }})
+            suite: job-1
+          - container-runtime: containerd
+            cluster-runtime: minikube
+            suite: job-2
+          - container-runtime: containerd
+            cluster-runtime: minikube
+            suite: ephemeral
+    name: e2e (${{ matrix.container-runtime }}/${{ matrix.cluster-runtime }}/${{ matrix.suite }})
     env:
       MIRRORD_AGENT_RUST_LOG: "warn,mirrord=debug"
     steps:
-      - name: Free disk space
-        uses: metalbear-co/free-disk-space@main
-        with:
-          tool-cache: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: false
-          docker-images: true
-          swap-storage: true
-      # `tool-cache: true` removes /opt/hostedtoolcache; the cluster setup restores tools into it.
-      - name: Recreate the tool cache directory
-        run: sudo mkdir -p /opt/hostedtoolcache && sudo chown "$(id -u):$(id -g)" /opt/hostedtoolcache
+      - name: Check disk space
+        run: df -h
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - uses: ./.github/actions/e2e-setup
         with:
@@ -65,7 +72,7 @@ jobs:
         uses: metalbear-co/rust-cache@d49d62d59c5755dd81754c833186b84a82f895fe # v2.9.1+1
         with:
           shared-key: e2e
-          save-if: ${{ matrix.cluster-runtime == 'kind' }}
+          save-if: ${{ matrix.cluster-runtime == 'kind' && matrix.suite == 'job-1' }}
       - uses: ./.github/actions/provide-ci-runner
         with:
           built: ${{ inputs.runner_image_built }}
@@ -73,11 +80,6 @@ jobs:
         uses: ./.github/actions/run-in-ci-runner
         with:
           command: cargo xtask build-cli
-      # The agent image is built by a sibling job that runs concurrently with this one
-      # (e2e no longer `needs` it), so the `test` artifact may not exist yet when we get
-      # here. Poll for it until it's ready, giving the build up to 8 minutes to finish.
-      # If the build job finishes without producing the artifact it has failed (a success
-      # would have uploaded it), so bail out immediately instead of waiting out the timeout.
       - name: download image
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -104,11 +106,12 @@ jobs:
         if: ${{ matrix.cluster-runtime == 'kind' }}
         run: kind load image-archive /tmp/test.tar --name "$KIND_CLUSTER_NAME" && rm /tmp/test.tar
       - name: Run cli E2E tests
-        if: ${{ matrix.container-runtime == 'docker' }}
+        if: ${{ matrix.container-runtime == 'docker' && matrix.suite == 'ephemeral-cli' }}
         uses: ./.github/actions/run-in-ci-runner
         with:
-          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features cli --test-threads=6
+          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features cli --test-threads=10
       - name: Smoke-test mirrord wizard (alias to mirrord ui)
+        if: ${{ matrix.suite == 'ephemeral-cli' || matrix.suite == 'ephemeral' }}
         uses: ./.github/actions/run-in-ci-runner
         with:
           command: >-
@@ -116,22 +119,32 @@ jobs:
             curl -sf localhost:59281/health &&
             (./target/debug/mirrord ui stop || true)
       - name: Run targetless E2E test
+        if: ${{ matrix.suite == 'ephemeral-cli' || matrix.suite == 'ephemeral' }}
         uses: ./.github/actions/run-in-ci-runner
         with:
-          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features targetless --test-threads=6 -- targetless
+          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features targetless --test-threads=10 -- targetless
       - name: Deploy ArgoCD Rollouts
+        if: ${{ matrix.suite != 'operator-install' }}
         run: |
           kubectl create namespace argo-rollouts
           kubectl apply -n argo-rollouts -f https://github.com/argoproj/argo-rollouts/releases/download/v1.9.1/install.yaml
-      - name: Run all E2E tests
+      - name: Run job E2E tests (shard 1/2)
+        if: ${{ matrix.suite == 'job-1' }}
         uses: ./.github/actions/run-in-ci-runner
         with:
-          command: >-
-            cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features job --test-threads=6 &&
-            cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features ephemeral --test-threads=6
-      # Runs after the other tests, which would use the operator that these tests install.
+          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features job --test-threads=10 --partition count:1/2
+      - name: Run job E2E tests (shard 2/2)
+        if: ${{ matrix.suite == 'job-2' }}
+        uses: ./.github/actions/run-in-ci-runner
+        with:
+          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features job --test-threads=10 --partition count:2/2
+      - name: Run ephemeral E2E tests
+        if: ${{ matrix.suite == 'ephemeral-cli' || matrix.suite == 'ephemeral' }}
+        uses: ./.github/actions/run-in-ci-runner
+        with:
+          command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features ephemeral --test-threads=10
       - name: Run operator install E2E tests
-        if: ${{ matrix.cluster-runtime == 'kind' }}
+        if: ${{ matrix.cluster-runtime == 'kind' && matrix.suite == 'operator-install' }}
         uses: ./.github/actions/run-in-ci-runner
         with:
           command: cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --profile operator-install
@@ -148,29 +161,18 @@ jobs:
             find /tmp/kind-logs -type f -print -exec cat {} \;
           fi
 
-  # IPv6 is enabled by default, so sessions against IPv6-only clusters must work with no
-  # extra config. This job runs the IPv6-cluster tests (ignored in the regular e2e run) on
-  # a single-stack IPv6 kind cluster. `outgoing_traffic_single_request_ipv6_enabled` stays
-  # out - it needs IPv6 internet egress, which kind on a runner does not have.
   e2e-ipv6:
     runs-on: ${{ inputs.runner }}
-    name: e2e (ipv6 kind cluster)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: e2e (ipv6 kind cluster ${{ matrix.shard }}/2)
     env:
       MIRRORD_AGENT_RUST_LOG: "warn,mirrord=debug"
     steps:
-      - name: Free disk space
-        uses: metalbear-co/free-disk-space@main
-        with:
-          tool-cache: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: false
-          docker-images: true
-          swap-storage: true
-      # `tool-cache: true` removes /opt/hostedtoolcache; the cluster setup restores tools into it.
-      - name: Recreate the tool cache directory
-        run: sudo mkdir -p /opt/hostedtoolcache && sudo chown "$(id -u):$(id -g)" /opt/hostedtoolcache
+      - name: Check disk space
+        run: df -h
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - name: Enable IPv6 forwarding for the kind cluster
         run: sudo sysctl -w net.ipv6.conf.all.forwarding=1
@@ -192,8 +194,6 @@ jobs:
         uses: ./.github/actions/run-in-ci-runner
         with:
           command: cargo xtask build-cli
-      # Same artifact-polling dance as the main e2e job - the agent image is built by a
-      # sibling job running concurrently with this one.
       - name: download image
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -215,11 +215,11 @@ jobs:
           done
       - name: Load test image into kind
         run: kind load image-archive /tmp/test.tar --name "$KIND_CLUSTER_NAME" && rm /tmp/test.tar
-      - name: Run IPv6 E2E tests
+      - name: Run IPv6 E2E tests (shard ${{ matrix.shard }}/2)
         uses: ./.github/actions/run-in-ci-runner
         with:
           command: >-
-            cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features ipv6 --test-threads=1 -E 'test(ipv6)'
+            cargo xtask test-e2e --binary target/debug/mirrord --layer target/debug/libmirrord_layer.so -- --no-default-features --features ipv6 --test-threads=1 --partition count:${{ matrix.shard }}/2 -E 'test(ipv6)'
       - name: Collect logs
         if: ${{ failure() }}
         run: |
